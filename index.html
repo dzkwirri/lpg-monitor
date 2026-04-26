@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>LPG Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body { font-family:Arial; background:#f4f6f9; margin:0; text-align:center; }
+
+.cards {
+    display:flex;
+    flex-wrap:wrap;
+    gap:10px;
+    justify-content:center;
+}
+
+.card {
+    background:white;
+    padding:15px;
+    border-radius:10px;
+    width:140px;
+}
+
+.value { font-size:20px; font-weight:bold; }
+
+.safe{color:green;}
+.warn{color:orange;}
+.danger{color:red;}
+
+canvas { max-width:95%; margin-top:20px; }
+
+#popup {
+    position:fixed;
+    top:20px;
+    right:20px;
+    background:red;
+    color:white;
+    padding:10px;
+    display:none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="popup"></div>
+
+<h2>LPG Monitoring</h2>
+
+<div class="cards">
+    <div class="card">
+        Gas
+        <div id="gas" class="value">--</div>
+    </div>
+
+    <div class="card">
+        Weight
+        <div id="weight" class="value">--</div>
+    </div>
+
+    <div class="card">
+        Status
+        <div id="status" class="value">--</div>
+    </div>
+</div>
+
+<!-- GAUGES -->
+<canvas id="gasGauge"></canvas>
+<canvas id="cylGauge"></canvas>
+
+<!-- GRAPHS -->
+<h3>History</h3>
+<canvas id="gasChart"></canvas>
+<canvas id="weightChart"></canvas>
+
+<script>
+// LOGIN CHECK
+if (localStorage.getItem("auth") !== "true") {
+    window.location.href = "login.html";
+}
+
+// SETTINGS
+const GAS_MAX = 1000;
+const CYL_MAX = 5;
+
+// GAUGES
+const gasGauge = new Chart(document.getElementById('gasGauge'), {
+    type:'doughnut',
+    data:{datasets:[{data:[0,GAS_MAX],backgroundColor:['green','#eee']}]},
+    options:{rotation:-90,circumference:180,cutout:'70%'}
+});
+
+const cylGauge = new Chart(document.getElementById('cylGauge'), {
+    type:'doughnut',
+    data:{datasets:[{data:[0,100],backgroundColor:['blue','#eee']}]},
+    options:{cutout:'70%'}
+});
+
+// GRAPHS
+const gasChart = new Chart(document.getElementById('gasChart'), {
+    type:'line',
+    data:{labels:[],datasets:[{label:'Gas',data:[],borderColor:'red'}]}
+});
+
+const weightChart = new Chart(document.getElementById('weightChart'), {
+    type:'line',
+    data:{labels:[],datasets:[{label:'Weight',data:[],borderColor:'blue'}]}
+});
+
+// POPUP
+function popup(msg){
+    const p=document.getElementById("popup");
+    p.innerText=msg;
+    p.style.display="block";
+    setTimeout(()=>p.style.display="none",3000);
+}
+
+// FETCH LIVE DATA
+async function getData(){
+    const res = await fetch("/data");
+    const d = await res.json();
+
+    document.getElementById("gas").innerText = d.gas;
+    document.getElementById("weight").innerText = d.weight + "kg";
+
+    let status="SAFE",cls="safe";
+
+    if(d.gas>300){
+        status="LEAK";
+        cls="danger";
+        popup("Gas Leak!");
+    }
+    else if(d.weight<1){
+        status="LOW";
+        cls="warn";
+        popup("Low Gas");
+    }
+
+    const s=document.getElementById("status");
+    s.innerText=status;
+    s.className="value "+cls;
+
+    gasGauge.data.datasets[0].data=[d.gas,GAS_MAX-d.gas];
+
+    let pct=(d.weight/CYL_MAX)*100;
+    pct=Math.max(0,Math.min(100,pct));
+    cylGauge.data.datasets[0].data=[pct,100-pct];
+
+    gasGauge.update();
+    cylGauge.update();
+}
+
+// FETCH HISTORY
+async function getHistory(){
+    const res = await fetch("/history");
+    const data = await res.json();
+
+    gasChart.data.labels = data.map(x=>x.time);
+    gasChart.data.datasets[0].data = data.map(x=>x.gas);
+
+    weightChart.data.labels = data.map(x=>x.time);
+    weightChart.data.datasets[0].data = data.map(x=>x.weight);
+
+    gasChart.update();
+    weightChart.update();
+}
+
+// LOOP
+setInterval(()=>{
+    getData();
+    getHistory();
+},2000);
+</script>
+
+</body>
+</html>
